@@ -16,7 +16,6 @@ const client = new MongoClient(process.env.MONGO_URI);
 
 const { createRemoteJWKSet, jwtVerify } = require("jose-cjs");
 
-
 const JWKS = createRemoteJWKSet(
   new URL(
     process.env.BETTER_AUTH_URL
@@ -63,56 +62,55 @@ async function connectToMongoDB() {
     const usersCollection = db.collection("user");
     const reviewsCollection = db.collection("reviews");
 
-
     // ======================================
-// ADMIN AUTHENTICATION MIDDLEWARE
-// ======================================
+    // ADMIN AUTHENTICATION MIDDLEWARE
+    // ======================================
 
-const verifyAdmin = async (req, res, next) => {
-  try {
-    // প্রথমে JWT verify হবে
-    const email = req.user?.email;
-    const tokenUserId = req.user?.sub || req.user?.id;
+    const verifyAdmin = async (req, res, next) => {
+      try {
+        // প্রথমে JWT verify হবে
+        const email = req.user?.email;
+        const tokenUserId = req.user?.sub || req.user?.id;
 
-    let adminUser = null;
+        let adminUser = null;
 
-    // Email দিয়ে user খোঁজা
-    if (email) {
-      adminUser = await usersCollection.findOne({ email });
-    }
+        // Email দিয়ে user খোঁজা
+        if (email) {
+          adminUser = await usersCollection.findOne({ email });
+        }
 
-    // Email না থাকলে ID দিয়ে খোঁজা
-    if (!adminUser && tokenUserId && ObjectId.isValid(tokenUserId)) {
-      adminUser = await usersCollection.findOne({
-        _id: new ObjectId(tokenUserId),
-      });
-    }
+        // Email না থাকলে ID দিয়ে খোঁজা
+        if (!adminUser && tokenUserId && ObjectId.isValid(tokenUserId)) {
+          adminUser = await usersCollection.findOne({
+            _id: new ObjectId(tokenUserId),
+          });
+        }
 
-    if (!adminUser) {
-      return res.status(401).json({
-        success: false,
-        message: "User account not found",
-      });
-    }
+        if (!adminUser) {
+          return res.status(401).json({
+            success: false,
+            message: "User account not found",
+          });
+        }
 
-    if (adminUser.role !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Access denied! Admin permission required.",
-      });
-    }
+        if (adminUser.role !== "admin") {
+          return res.status(403).json({
+            success: false,
+            message: "Access denied! Admin permission required.",
+          });
+        }
 
-    req.admin = adminUser;
-    next();
-  } catch (error) {
-    console.error("Admin verification error:", error);
+        req.admin = adminUser;
+        next();
+      } catch (error) {
+        console.error("Admin verification error:", error);
 
-    return res.status(500).json({
-      success: false,
-      message: "Admin verification failed",
-    });
-  }
-};
+        return res.status(500).json({
+          success: false,
+          message: "Admin verification failed",
+        });
+      }
+    };
 
     app.get("/api/artworks", verifyToken, async (req, res) => {
       try {
@@ -252,7 +250,6 @@ const verifyAdmin = async (req, res, next) => {
       }
     });
 
-
     app.delete("/api/artworks/:id", verifyToken, async (req, res) => {
       try {
         const id = req.params.id;
@@ -287,7 +284,7 @@ const verifyAdmin = async (req, res, next) => {
       }
     });
 
-    app.get("/api/sales",  async (req, res) => {
+    app.get("/api/sales", async (req, res) => {
       try {
         const artistId = req.query.artistId;
         console.log("Frontend theke asha artistId:", artistId); // 👈 এটি টার্মিনালে দেখুন
@@ -314,7 +311,7 @@ const verifyAdmin = async (req, res, next) => {
       }
     });
 
-    app.get("/api/orders",verifyToken, async (req, res) => {
+    app.get("/api/orders", verifyToken, async (req, res) => {
       try {
         const userId = req.query.userId;
         if (!userId) {
@@ -339,7 +336,7 @@ const verifyAdmin = async (req, res, next) => {
       }
     });
 
-    app.get("/api/user/bought-artworks",verifyToken, async (req, res) => {
+    app.get("/api/user/bought-artworks", verifyToken, async (req, res) => {
       try {
         const userId = req.query.userId;
         if (!userId) {
@@ -374,7 +371,7 @@ const verifyAdmin = async (req, res, next) => {
     });
 
     // ইউজারের সাবস্ক্রিপশন স্ট্যাটাস পাওয়ার জন্য
-    app.get("/api/user/subscription",verifyToken, async (req, res) => {
+    app.get("/api/user/subscription", verifyToken, async (req, res) => {
       try {
         const userId = req.query.userId;
         console.log("Searching for userId:", userId);
@@ -457,14 +454,24 @@ const verifyAdmin = async (req, res, next) => {
       }
     });
 
-    app.put("/api/user/profile", verifyToken, async (req, res) => {
+    app.patch("/api/user/profile", verifyToken, async (req, res) => {
       try {
         const { userId, name } = req.body;
 
-        if (!userId || !name) {
-          return res
-            .status(400)
-            .send({ success: false, message: "User ID and Name are required" });
+        console.log(req.body, "user profile update");
+
+        if (!userId || !name?.trim()) {
+          return res.status(400).send({
+            success: false,
+            message: "User ID and Name are required",
+          });
+        }
+
+        if (!ObjectId.isValid(userId)) {
+          return res.status(400).send({
+            success: false,
+            message: "Invalid User ID",
+          });
         }
 
         const result = await usersCollection.updateOne(
@@ -477,6 +484,13 @@ const verifyAdmin = async (req, res, next) => {
           },
         );
 
+        if (result.matchedCount === 0) {
+          return res.status(404).send({
+            success: false,
+            message: "User not found",
+          });
+        }
+
         res.send({
           success: true,
           message: "Profile updated successfully",
@@ -484,391 +498,385 @@ const verifyAdmin = async (req, res, next) => {
         });
       } catch (error) {
         console.error("Update Profile Error:", error);
-        res
-          .status(500)
-          .send({ success: false, message: "Failed to update profile" });
+
+        res.status(500).send({
+          success: false,
+          message: "Failed to update profile",
+        });
       }
     });
 
     // dashboard ar api
+    app.get(
+      "/api/admin/dashboard",
+      verifyToken,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          // Total users
+          const totalUsers = await usersCollection.countDocuments({
+            role: "user",
+          });
 
-  
-// ======================================
-// ADMIN DASHBOARD API
-// ======================================
+          // Total artists
+          const totalArtists = await usersCollection.countDocuments({
+            role: "artist",
+          });
 
+          // Total artworks
+          const totalArtworks = await artworksCollection.countDocuments();
 
-app.get("/api/admin/dashboard",verifyToken,verifyAdmin,
-  async (req, res) => {
-    try {
-      // Total users
-      const totalUsers = await usersCollection.countDocuments({
-        role: "user",
-      });
+          // Total artworks sold
+          const totalArtworksSold = await ordersCollection.countDocuments({
+            status: "paid",
+          });
 
-      // Total artists
-      const totalArtists = await usersCollection.countDocuments({
-        role: "artist",
-      });
-
-      // Total artworks
-      const totalArtworks = await artworksCollection.countDocuments();
-
-      // Total artworks sold
-      const totalArtworksSold = await ordersCollection.countDocuments({
-        status: "paid",
-      });
-
-      // Total revenue
-      const revenueResult = await ordersCollection
-        .aggregate([
-          {
-            $match: {
-              status: "paid",
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              totalRevenue: {
-                $sum: "$price",
-              },
-            },
-          },
-        ])
-        .toArray();
-
-      const totalRevenue = revenueResult[0]?.totalRevenue || 0;
-
-      // All users
-      const users = await usersCollection
-        .find({})
-        .project({
-          password: 0,
-          hashedPassword: 0,
-        })
-        .sort({ createdAt: -1 })
-        .limit(100)
-        .toArray();
-
-      // All artworks
-      const artworks = await artworksCollection
-        .find({})
-        .sort({ createdAt: -1 })
-        .limit(100)
-        .toArray();
-
-      // All transactions
-      const transactions = await ordersCollection
-        .find({})
-        .sort({ createdAt: -1 })
-        .limit(100)
-        .toArray();
-
-      // Sales chart
-      const salesChart = await ordersCollection
-        .aggregate([
-          {
-            $match: {
-              status: "paid",
-              createdAt: {
-                $type: "date",
-              },
-            },
-          },
-          {
-            $group: {
-              _id: {
-                $dateToString: {
-                  format: "%Y-%m-%d",
-                  date: "$createdAt",
+          // Total revenue
+          const revenueResult = await ordersCollection
+            .aggregate([
+              {
+                $match: {
+                  status: "paid",
                 },
               },
-              sales: {
-                $sum: 1,
+              {
+                $group: {
+                  _id: null,
+                  totalRevenue: {
+                    $sum: "$price",
+                  },
+                },
               },
-              revenue: {
-                $sum: "$price",
+            ])
+            .toArray();
+
+          const totalRevenue = revenueResult[0]?.totalRevenue || 0;
+
+          // All users
+          const users = await usersCollection
+            .find({})
+            .project({
+              password: 0,
+              hashedPassword: 0,
+            })
+            .sort({ createdAt: -1 })
+            .limit(100)
+            .toArray();
+
+          // All artworks
+          const artworks = await artworksCollection
+            .find({})
+            .sort({ createdAt: -1 })
+            .limit(100)
+            .toArray();
+
+          // All transactions
+          const transactions = await ordersCollection
+            .find({})
+            .sort({ createdAt: -1 })
+            .limit(100)
+            .toArray();
+
+          // Sales chart
+          const salesChart = await ordersCollection
+            .aggregate([
+              {
+                $match: {
+                  status: "paid",
+                  createdAt: {
+                    $type: "date",
+                  },
+                },
+              },
+              {
+                $group: {
+                  _id: {
+                    $dateToString: {
+                      format: "%Y-%m-%d",
+                      date: "$createdAt",
+                    },
+                  },
+                  sales: {
+                    $sum: 1,
+                  },
+                  revenue: {
+                    $sum: "$price",
+                  },
+                },
+              },
+              {
+                $sort: {
+                  _id: 1,
+                },
+              },
+              {
+                $limit: 30,
+              },
+            ])
+            .toArray();
+
+          // Category chart
+          const categoryChart = await artworksCollection
+            .aggregate([
+              {
+                $group: {
+                  _id: "$category",
+                  total: {
+                    $sum: 1,
+                  },
+                },
+              },
+              {
+                $sort: {
+                  total: -1,
+                },
+              },
+            ])
+            .toArray();
+
+          // Send response
+          res.status(200).json({
+            success: true,
+
+            stats: {
+              totalUsers,
+              totalArtists,
+              totalArtworks,
+              totalArtworksSold,
+              totalRevenue,
+            },
+
+            users,
+            artworks,
+            transactions,
+
+            charts: {
+              // Sales Trend Chart
+              sales: salesChart.map((item) => ({
+                name: item._id,
+                amount: item.revenue || 0,
+              })),
+
+              // Artworks by Category Chart
+              categories: categoryChart.map((item) => ({
+                name: item._id || "Uncategorized",
+                value: item.total || 0,
+              })),
+            },
+          });
+        } catch (error) {
+          console.error("Admin Dashboard Error:", error);
+
+          res.status(500).json({
+            success: false,
+            message: "Failed to load admin dashboard",
+            error: error.message,
+          });
+        }
+      },
+    );
+
+    // ======================================
+    // ADMIN: MANAGE USERS
+    // ======================================
+
+    app.get("/api/admin/users", verifyToken, verifyAdmin, async (req, res) => {
+      try {
+        const users = await usersCollection
+          .find({})
+          .project({
+            password: 0,
+            hashedPassword: 0,
+          })
+          .sort({ createdAt: -1 })
+          .toArray();
+
+        res.json({
+          success: true,
+          data: users,
+        });
+      } catch (error) {
+        console.error("Admin Users Error:", error);
+
+        res.status(500).json({
+          success: false,
+          message: "Failed to fetch users",
+        });
+      }
+    });
+
+    // ======================================
+    // ADMIN: UPDATE USER ROLE
+    // ======================================
+
+    app.put(
+      "/api/admin/users/role",
+      verifyToken,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const { userId, role } = req.body;
+
+          const allowedRoles = ["user", "artist", "admin"];
+
+          if (!userId || !ObjectId.isValid(userId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid user ID",
+            });
+          }
+
+          if (!allowedRoles.includes(role)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid role",
+            });
+          }
+
+          // Prevent accidental self-demotion
+          if (req.admin._id.toString() === userId && role !== "admin") {
+            return res.status(400).json({
+              success: false,
+              message: "You cannot remove your own admin role",
+            });
+          }
+
+          const result = await usersCollection.updateOne(
+            { _id: new ObjectId(userId) },
+            {
+              $set: {
+                role,
+                updatedAt: new Date(),
               },
             },
-          },
-          {
-            $sort: {
-              _id: 1,
-            },
-          },
-          {
-            $limit: 30,
-          },
-        ])
-        .toArray();
+          );
 
-      // Category chart
-      const categoryChart = await artworksCollection
-        .aggregate([
-          {
-            $group: {
-              _id: "$category",
-              total: {
-                $sum: 1,
-              },
-            },
-          },
-          {
-            $sort: {
-              total: -1,
-            },
-          },
-        ])
-        .toArray();
+          if (result.matchedCount === 0) {
+            return res.status(404).json({
+              success: false,
+              message: "User not found",
+            });
+          }
 
-      // Send response
-      res.status(200).json({
-        success: true,
+          res.json({
+            success: true,
+            message: `User role updated to ${role}`,
+          });
+        } catch (error) {
+          console.error("Update Role Error:", error);
 
-        stats: {
-          totalUsers,
-          totalArtists,
-          totalArtworks,
-          totalArtworksSold,
-          totalRevenue,
-        },
+          res.status(500).json({
+            success: false,
+            message: "Failed to update user role",
+          });
+        }
+      },
+    );
 
-        users,
-        artworks,
-        transactions,
+    // ======================================
+    // ADMIN: MANAGE ALL ARTWORKS
+    // ======================================
 
-        charts: {
-          // Sales Trend Chart
-          sales: salesChart.map((item) => ({
-            name: item._id,
-            amount: item.revenue || 0,
-          })),
+    app.get(
+      "/api/admin/artworks",
+      verifyToken,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const artworks = await artworksCollection
+            .find({})
+            .sort({ createdAt: -1 })
+            .toArray();
 
-          // Artworks by Category Chart
-          categories: categoryChart.map((item) => ({
-            name: item._id || "Uncategorized",
-            value: item.total || 0,
-          })),
-        },
-      });
-    } catch (error) {
-      console.error("Admin Dashboard Error:", error);
+          res.json({
+            success: true,
+            data: artworks,
+          });
+        } catch (error) {
+          console.error("Admin Artworks Error:", error);
 
-      res.status(500).json({
-        success: false,
-        message: "Failed to load admin dashboard",
-        error: error.message,
-      });
-    }
-  }
-);
+          res.status(500).json({
+            success: false,
+            message: "Failed to fetch artworks",
+          });
+        }
+      },
+    );
 
+    // ======================================
+    // ADMIN: DELETE ARTWORK
+    // ======================================
 
-// ======================================
-// ADMIN: MANAGE USERS
-// ======================================
+    app.delete(
+      "/api/admin/artworks/:id",
+      verifyToken,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const { id } = req.params;
 
-app.get( "/api/admin/users",verifyToken,verifyAdmin,
-  async (req, res) => {
-    try {
-      const users = await usersCollection
-        .find({})
-        .project({
-          password: 0,
-          hashedPassword: 0,
-        })
-        .sort({ createdAt: -1 })
-        .toArray();
+          if (!ObjectId.isValid(id)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid artwork ID",
+            });
+          }
 
-      res.json({
-        success: true,
-        data: users,
-      });
-    } catch (error) {
-      console.error("Admin Users Error:", error);
+          const result = await artworksCollection.deleteOne({
+            _id: new ObjectId(id),
+          });
 
-      res.status(500).json({
-        success: false,
-        message: "Failed to fetch users",
-      });
-    }
-  },
-);
+          if (result.deletedCount === 0) {
+            return res.status(404).json({
+              success: false,
+              message: "Artwork not found",
+            });
+          }
 
-// ======================================
-// ADMIN: UPDATE USER ROLE
-// ======================================
+          res.json({
+            success: true,
+            message: "Artwork deleted successfully",
+          });
+        } catch (error) {
+          console.error("Admin Delete Artwork Error:", error);
 
-app.put(
-  "/api/admin/users/role",
-  verifyToken,
-  verifyAdmin,
-  async (req, res) => {
-    try {
-      const { userId, role } = req.body;
+          res.status(500).json({
+            success: false,
+            message: "Failed to delete artwork",
+          });
+        }
+      },
+    );
 
-      const allowedRoles = ["user", "artist", "admin"];
+    // ======================================
+    // ADMIN: ALL TRANSACTIONS
+    // ======================================
 
-      if (!userId || !ObjectId.isValid(userId)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid user ID",
-        });
-      }
+    app.get(
+      "/api/admin/transactions",
+      verifyToken,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const transactions = await ordersCollection
+            .find({})
+            .sort({ createdAt: -1 })
+            .toArray();
 
-      if (!allowedRoles.includes(role)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid role",
-        });
-      }
+          res.json({
+            success: true,
+            data: transactions,
+          });
+        } catch (error) {
+          console.error("Admin Transactions Error:", error);
 
-      // Prevent accidental self-demotion
-      if (req.admin._id.toString() === userId && role !== "admin") {
-        return res.status(400).json({
-          success: false,
-          message: "You cannot remove your own admin role",
-        });
-      }
-
-      const result = await usersCollection.updateOne(
-        { _id: new ObjectId(userId) },
-        {
-          $set: {
-            role,
-            updatedAt: new Date(),
-          },
-        },
-      );
-
-      if (result.matchedCount === 0) {
-        return res.status(404).json({
-          success: false,
-          message: "User not found",
-        });
-      }
-
-      res.json({
-        success: true,
-        message: `User role updated to ${role}`,
-      });
-    } catch (error) {
-      console.error("Update Role Error:", error);
-
-      res.status(500).json({
-        success: false,
-        message: "Failed to update user role",
-      });
-    }
-  },
-);
-
-// ======================================
-// ADMIN: MANAGE ALL ARTWORKS
-// ======================================
-
-app.get(
-  "/api/admin/artworks",
-  verifyToken,
-  verifyAdmin,
-  async (req, res) => {
-    try {
-      const artworks = await artworksCollection
-        .find({})
-        .sort({ createdAt: -1 })
-        .toArray();
-
-      res.json({
-        success: true,
-        data: artworks,
-      });
-    } catch (error) {
-      console.error("Admin Artworks Error:", error);
-
-      res.status(500).json({
-        success: false,
-        message: "Failed to fetch artworks",
-      });
-    }
-  },
-);
-
-// ======================================
-// ADMIN: DELETE ARTWORK
-// ======================================
-
-app.delete(
-  "/api/admin/artworks/:id",
-  verifyToken,
-  verifyAdmin,
-  async (req, res) => {
-    try {
-      const { id } = req.params;
-
-      if (!ObjectId.isValid(id)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid artwork ID",
-        });
-      }
-
-      const result = await artworksCollection.deleteOne({
-        _id: new ObjectId(id),
-      });
-
-      if (result.deletedCount === 0) {
-        return res.status(404).json({
-          success: false,
-          message: "Artwork not found",
-        });
-      }
-
-      res.json({
-        success: true,
-        message: "Artwork deleted successfully",
-      });
-    } catch (error) {
-      console.error("Admin Delete Artwork Error:", error);
-
-      res.status(500).json({
-        success: false,
-        message: "Failed to delete artwork",
-      });
-    }
-  },
-);
-
-// ======================================
-// ADMIN: ALL TRANSACTIONS
-// ======================================
-
-app.get(
-  "/api/admin/transactions",
-  verifyToken,
-  verifyAdmin,
-  async (req, res) => {
-    try {
-      const transactions = await ordersCollection
-        .find({})
-        .sort({ createdAt: -1 })
-        .toArray();
-
-      res.json({
-        success: true,
-        data: transactions,
-      });
-    } catch (error) {
-      console.error("Admin Transactions Error:", error);
-
-      res.status(500).json({
-        success: false,
-        message: "Failed to fetch transactions",
-      });
-    }
-  },
-);
-
+          res.status(500).json({
+            success: false,
+            message: "Failed to fetch transactions",
+          });
+        }
+      },
+    );
 
     // ১. Home Page-এর জন্য শুধু ৬টি আর্টওয়ার্ক
     app.get("/api/home-data", async (req, res) => {
@@ -970,7 +978,7 @@ app.get(
     });
 
     // নতুন রিভিউ যোগ করা
-    app.post("/api/artworks/:id/reviews",verifyToken, async (req, res) => {
+    app.post("/api/artworks/:id/reviews", verifyToken, async (req, res) => {
       try {
         const artworkId = req.params.id;
         const { userName, userImage, rating, comment } = req.body;
@@ -1005,13 +1013,25 @@ app.get(
       }
     });
 
-    app.post("/api/verify-payment", async (req, res) => {
+    app.post("/api/verify-payment", verifyToken, async (req, res) => {
       try {
         const { sessionId } = req.body;
+
         if (!sessionId) {
           return res
             .status(400)
             .send({ success: false, message: "Session ID is required" });
+        }
+        const user = await usersCollection.findOne({
+          _id: new ObjectId(req.user.sub),
+        });
+
+        // 2. Only users can purchase
+        if (!user || user.role !== "user") {
+          return res.status(403).send({
+            success: false,
+            message: "Only regular users can purchase artworks",
+          });
         }
 
         const session = await stripe.checkout.sessions.retrieve(sessionId);
