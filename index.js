@@ -133,33 +133,73 @@ app.get("/", (req, res) => {
 
 app.get("/api/home-data", async (req, res) => {
   try {
-    const artworks = await artworksCollection
-      .find({})
-      .sort({ createdAt: -1 })
-      .toArray();
+    const artworks = await artworksCollection.find({}).sort({ createdAt: -1 }).toArray();
 
-    const artists = await usersCollection
-      .find({ role: "artist" })
-      .project({ password: 0, hashedPassword: 0 })
-      .toArray();
+    const artists = await usersCollection.find({ role: "artist" }).project({ password: 0, hashedPassword: 0 }).toArray();
 
-    const reviews = await reviewsCollection
-      .find({})
-      .sort({ createdAt: -1 })
-      .toArray();
+    const reviews = await reviewsCollection.find({}).sort({ createdAt: -1 }).toArray();
 
-    res.status(200).json({
-      success: true,
-      artworks,
-      artists,
-      reviews,
-      data: artworks,
+    res.status(200).json({success: true,artworks,artists,reviews,data: artworks,
     });
   } catch (error) {
     console.error("Get Home Data Error:", error);
     res.status(500).json({
       success: false,
       message: "Failed to fetch home data",
+    });
+  }
+});
+
+// ১. সব আর্টওয়ার্ক দেখানোর জন্য (ক্যাটাগরি ও সার্চ ফিল্টারসহ)
+app.get("/api/all/artworks", async (req, res) => {
+  try {
+    const { category, search } = req.query;
+    let query = {};
+
+    if (category && category !== "All") {
+      query.category = category;
+    }
+
+    if (search) {
+      query.title = { $regex: search, $options: "i" };
+    }
+
+    const result = await artworksCollection
+      .find(query)
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error("Get All Artworks Error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch artworks",
+    });
+  }
+});
+
+// ২. টপ আর্টিস্টদের দেখানোর জন্য
+app.get("/api/top-artists", async (req, res) => {
+  try {
+    const artists = await usersCollection
+      .find({ role: "artist" })
+      .project({ password: 0, hashedPassword: 0 })
+      .limit(10)
+      .toArray();
+
+    res.status(200).json({
+      success: true,
+      data: artists,
+    });
+  } catch (error) {
+    console.error("Get Top Artists Error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch top artists",
     });
   }
 });
@@ -179,14 +219,9 @@ app.get("/api/artworks", verifyToken, async (req, res) => {
       });
     }
 
-    const result = await artworksCollection
-      .find({ artistId })
-      .sort({ createdAt: -1 })
-      .toArray();
+    const result = await artworksCollection.find({ artistId }).sort({ createdAt: -1 }).toArray();
 
-    res.send({
-      success: true,
-      data: result,
+    res.send({ success: true, data: result,
     });
   } catch (error) {
     console.error("Get Artworks Error:", error);
@@ -202,15 +237,10 @@ app.post("/api/artworks", verifyToken, async (req, res) => {
   try {
     const artworkData = req.body;
 
-    const result = await artworksCollection.insertOne({
-      ...artworkData,
-      createdAt: new Date(),
+    const result = await artworksCollection.insertOne({...artworkData,createdAt: new Date(),
     });
 
-    res.status(201).json({
-      success: true,
-      message: "Artwork added successfully",
-      result,
+    res.status(201).json({success: true,message: "Artwork added successfully",result,
     });
   } catch (error) {
     res.status(500).json({
@@ -226,18 +256,13 @@ app.get("/api/artworks/:id", verifyToken, async (req, res) => {
     const query = { _id: new ObjectId(id) };
     const result = await artworksCollection.findOne(query);
 
-    if (!result) {
-      return res
-        .status(404)
-        .send({ success: false, message: "Artwork not found" });
+    if (!result) {return res.status(404).send({ success: false, message: "Artwork not found" });
     }
 
     res.send({ success: true, data: result });
   } catch (error) {
     console.error("Get Single Artwork Error:", error);
-    res
-      .status(500)
-      .send({ success: false, message: "Failed to fetch artwork" });
+    res.status(500).send({ success: false, message: "Failed to fetch artwork" });
   }
 });
 
@@ -247,9 +272,7 @@ app.patch("/api/artworks/:id", verifyToken, async (req, res) => {
     const updatedData = req.body;
 
     if (!ObjectId.isValid(id)) {
-      return res.status(400).send({
-        success: false,
-        message: "Invalid Artwork ID",
+      return res.status(400).send({ success: false, message: "Invalid Artwork ID",
       });
     }
 
@@ -270,16 +293,11 @@ app.patch("/api/artworks/:id", verifyToken, async (req, res) => {
     const result = await artworksCollection.updateOne(filter, updateDoc);
 
     if (result.matchedCount === 0) {
-      return res.status(404).send({
-        success: false,
-        message: "Artwork not found",
+      return res.status(404).send({success: false,message: "Artwork not found",
       });
     }
 
-    res.status(200).send({
-      success: true,
-      message: "Artwork updated successfully",
-      data: result,
+    res.status(200).send({success: true,message: "Artwork updated successfully",data: result,
     });
   } catch (error) {
     console.error("Update Artwork Error:", error);
@@ -338,16 +356,11 @@ app.get("/api/sales", async (req, res) => {
         .send({ success: false, message: "Artist ID is required" });
     }
 
-    const sales = await ordersCollection
-      .find({ artistId: artistId })
-      .toArray();
-
+    const sales = await ordersCollection.find({ artistId: artistId }).toArray
     res.send({ success: true, data: sales });
   } catch (error) {
     console.error("Sales History Error:", error);
-    res
-      .status(500)
-      .send({ success: false, message: "Failed to fetch sales history" });
+    res.status(500).send({ success: false, message: "Failed to fetch sales history" });
   }
 });
 
@@ -355,9 +368,7 @@ app.get("/api/orders", verifyToken, async (req, res) => {
   try {
     const userId = req.query.userId;
     if (!userId) {
-      return res
-        .status(400)
-        .send({ success: false, message: "User ID is required" });
+      return res.status(400).send({ success: false, message: "User ID is required" });
     }
 
     const orders = await ordersCollection
