@@ -190,17 +190,65 @@ app.get("/api/all/artworks", async (req, res) => {
 });
 
 // টপ আর্টিস্টদের দেখানোর জন্য
+// app.get("/api/top-artists", async (req, res) => {
+//   try {
+//     const artists = await usersCollection
+//       .find({ role: "artist" })
+//       .project({ password: 0, hashedPassword: 0 })
+//       .limit(10)
+//       .toArray();
+
+//     res.status(200).json({
+//       success: true,
+//       data: artists,
+//     });
+//   } catch (error) {
+//     console.error("Get Top Artists Error:", error);
+//     res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch top artists",
+//     });
+//   }
+// });
 app.get("/api/top-artists", async (req, res) => {
   try {
+    // ১. সব আর্টিস্টদের ডাটা আনা
     const artists = await usersCollection
       .find({ role: "artist" })
       .project({ password: 0, hashedPassword: 0 })
-      .limit(10)
       .toArray();
+
+    // ২. প্রতিটি আর্টিস্টের মোট বিক্রিত আর্টওয়ার্কের সংখ্যা বের করা
+    const formattedArtists = await Promise.all(
+      artists.map(async (artist) => {
+        const artistIdStr = artist._id.toString();
+        const totalSales = await ordersCollection.countDocuments({
+          artistId: artistIdStr,
+          status: "paid",
+        });
+
+        return {
+          artistId: artistIdStr,
+          name: artist.name || "Unknown Artist",
+          avatar:
+            artist.image ||
+            artist.avatar ||
+            "https://ui-avatars.com/api/?name=" +
+              encodeURIComponent(artist.name || "Artist") +
+              "&background=7c3aed&color=fff",
+          totalSales,
+        };
+      })
+    );
+
+    // ৩. সবচেয়ে বেশি সেলস অনুযায়ী সাজানো (সর্বোচ্চ ৬ জন)
+    const topArtists = formattedArtists
+      .sort((a, b) => b.totalSales - a.totalSales)
+      .slice(0, 6);
 
     res.status(200).json({
       success: true,
-      data: artists,
+      data: topArtists,
     });
   } catch (error) {
     console.error("Get Top Artists Error:", error);
