@@ -214,7 +214,57 @@ app.get("/api/all/artworks", async (req, res) => {
           .send({ success: false, message: "Failed to fetch top artists" });
       }
     });
+   app.get("/api/artworks/:id/reviews", async (req, res) => {
+      try {
+        const artworkId = req.params.id;
+        const reviews = await reviewsCollection
+          .find({ artworkId })
+          .sort({ createdAt: -1 })
+          .toArray();
 
+        res.send({ success: true, data: reviews });
+      } catch (error) {
+        console.error("Get Reviews Error:", error);
+        res
+          .status(500)
+          .send({ success: false, message: "Failed to fetch reviews" });
+      }
+    });
+    //  reviews add
+    app.post("/api/artworks/:id/reviews", verifyToken, async (req, res) => {
+      try {
+        const artworkId = req.params.id;
+        const { userName, userImage, rating, comment } = req.body;
+
+        if (!comment || !comment.trim()) {
+          return res
+            .status(400)
+            .send({ success: false, message: "Comment text is required" });
+        }
+
+        const newReview = {
+          artworkId,
+          userName: userName || "Anonymous User",
+          userImage: userImage || null,
+          rating: Math.min(5, Math.max(1, Number(rating) || 5)),
+          comment: comment.trim(),
+          createdAt: new Date(),
+        };
+
+        const result = await reviewsCollection.insertOne(newReview);
+
+        res.status(201).send({
+          success: true,
+          message: "Review added successfully",
+          review: { ...newReview, _id: result.insertedId },
+        });
+      } catch (error) {
+        console.error("Add Review Error:", error);
+        res
+          .status(500)
+          .send({ success: false, message: "Failed to add review" });
+      }
+    });
     
 
 
