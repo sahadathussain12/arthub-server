@@ -16,6 +16,10 @@ const client = new MongoClient(process.env.MONGO_URI);
 
 const { createRemoteJWKSet, jwtVerify } = require("jose-cjs");
 
+app.get("/", (req, res) => {
+  res.send("Server is running and connected to DB!");
+});
+
 const JWKS = createRemoteJWKSet(
   new URL(
     process.env.BETTER_AUTH_URL
@@ -75,7 +79,6 @@ async function connectToMongoDB() {
     const reviewsCollection = db.collection("reviews");
 
     // ADMIN AUTHENTICATION MIDDLEWARE
-
 
     const verifyAdmin = async (req, res, next) => {
       try {
@@ -434,7 +437,10 @@ async function connectToMongoDB() {
       }
     });
 
-    app.post("/api/create-subscription-session",verifyToken,async (req, res) => {
+    app.post(
+      "/api/create-subscription-session",
+      verifyToken,
+      async (req, res) => {
         try {
           // 1. Get authenticated user
           const authenticatedUserId = getAuthenticatedUserId(req);
@@ -976,7 +982,10 @@ async function connectToMongoDB() {
     });
 
     // dashboard ar api
-    app.get("/api/admin/dashboard",verifyToken,verifyAdmin,
+    app.get(
+      "/api/admin/dashboard",
+      verifyToken,
+      verifyAdmin,
       async (req, res) => {
         try {
           // Total users
@@ -1142,9 +1151,7 @@ async function connectToMongoDB() {
       },
     );
 
-
     // ADMIN: MANAGE USERS
-   
 
     app.get("/api/admin/users", verifyToken, verifyAdmin, async (req, res) => {
       try {
@@ -1171,11 +1178,12 @@ async function connectToMongoDB() {
       }
     });
 
-  
     // ADMIN: UPDATE USER ROLE
-  
 
-    app.put("/api/admin/users/role",verifyToken,verifyAdmin,
+    app.put(
+      "/api/admin/users/role",
+      verifyToken,
+      verifyAdmin,
       async (req, res) => {
         try {
           const { userId, role } = req.body;
@@ -1236,11 +1244,12 @@ async function connectToMongoDB() {
       },
     );
 
-
     // ADMIN: MANAGE ALL ARTWORKS
 
-
-    app.get("/api/admin/artworks",verifyToken,verifyAdmin,
+    app.get(
+      "/api/admin/artworks",
+      verifyToken,
+      verifyAdmin,
       async (req, res) => {
         try {
           const artworks = await artworksCollection
@@ -1263,11 +1272,12 @@ async function connectToMongoDB() {
       },
     );
 
-
     // ADMIN: DELETE ARTWORK
 
-
-    app.delete("/api/admin/artworks/:id",verifyToken,verifyAdmin,
+    app.delete(
+      "/api/admin/artworks/:id",
+      verifyToken,
+      verifyAdmin,
       async (req, res) => {
         try {
           const { id } = req.params;
@@ -1305,11 +1315,12 @@ async function connectToMongoDB() {
       },
     );
 
-
     // ADMIN: ALL TRANSACTIONS
- 
 
-    app.get("/api/admin/transactions",verifyToken,verifyAdmin,
+    app.get(
+      "/api/admin/transactions",
+      verifyToken,
+      verifyAdmin,
       async (req, res) => {
         try {
           const transactions = await ordersCollection
@@ -1332,7 +1343,7 @@ async function connectToMongoDB() {
       },
     );
 
-    // Home data 
+    // Home data
     app.get("/api/home-data", async (req, res) => {
       try {
         const featuredArtworks = await artworksCollection
@@ -1430,7 +1441,7 @@ async function connectToMongoDB() {
           .send({ success: false, message: "Failed to fetch reviews" });
       }
     });
-  //  reviews add
+    //  reviews add
     app.post("/api/artworks/:id/reviews", verifyToken, async (req, res) => {
       try {
         const artworkId = req.params.id;
@@ -1521,10 +1532,6 @@ async function disconnectFromMongoDB() {
 
 async function startServer() {
   await connectToMongoDB();
-
-  app.get("/", (req, res) => {
-    res.send("Server is running and connected to DB!");
-  });
 
   app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
