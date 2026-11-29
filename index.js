@@ -20,8 +20,8 @@ const JWKS = createRemoteJWKSet(
   new URL(
     process.env.BETTER_AUTH_URL
       ? `${process.env.BETTER_AUTH_URL}/api/auth/jwks`
-      : "http://localhost:3000/api/auth/jwks"
-  )
+      : "http://localhost:3000/api/auth/jwks",
+  ),
 );
 
 // ==========================================
@@ -62,9 +62,16 @@ const isValidUserId = (id) => {
   return typeof id === "string" && ObjectId.isValid(id);
 };
 
+const isValidTier = (tier) => {
+  return ["Free", "Pro", "Premium"].includes(tier);
+};
+
 // ==========================================
 // DATABASE COLLECTIONS (Top-level for Vercel)
 // ==========================================
+
+// await client.connect();
+
 
 const db = client.db("arthub");
 const artworksCollection = db.collection("artworks");
@@ -117,30 +124,42 @@ const verifyAdmin = async (req, res, next) => {
 };
 
 // ==========================================
-// PUBLIC ROUTES (No Token Required)
+// PUBLIC ROUTES
 // ==========================================
 
 app.get("/", (req, res) => {
   res.send("Server is running and connected to DB!");
 });
 
-// পাবলিক আর্টওয়ার্ক দেখানোর জন্য (যদি হোম পেজে লাগে)
-app.get("/api/public/artworks", async (req, res) => {
+app.get("/api/home-data", async (req, res) => {
   try {
-    const result = await artworksCollection
+    const artworks = await artworksCollection
       .find({})
       .sort({ createdAt: -1 })
       .toArray();
 
-    res.send({
+    const artists = await usersCollection
+      .find({ role: "artist" })
+      .project({ password: 0, hashedPassword: 0 })
+      .toArray();
+
+    const reviews = await reviewsCollection
+      .find({})
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    res.status(200).json({
       success: true,
-      data: result,
+      artworks,
+      artists,
+      reviews,
+      data: artworks,
     });
   } catch (error) {
-    console.error("Get Public Artworks Error:", error);
-    res.status(500).send({
+    console.error("Get Home Data Error:", error);
+    res.status(500).json({
       success: false,
-      message: "Failed to fetch artworks",
+      message: "Failed to fetch home data",
     });
   }
 });
@@ -589,7 +608,7 @@ app.put("/api/user/subscription", verifyToken, async (req, res) => {
     if (user.stripeSubscriptionId) {
       try {
         const subscription = await stripe.subscriptions.retrieve(
-          user.stripeSubscriptionId
+          user.stripeSubscriptionId,
         );
 
         if (["active", "trialing", "past_due"].includes(subscription.status)) {
@@ -615,7 +634,7 @@ app.put("/api/user/subscription", verifyToken, async (req, res) => {
         $unset: {
           stripeSubscriptionId: "",
         },
-      }
+      },
     );
 
     return res.send({
@@ -694,7 +713,6 @@ app.post("/api/verify-payment", verifyToken, async (req, res) => {
       transactionId: session.id,
     });
 
-    // SUBSCRIPTION PAYMENT
     if (session.mode === "subscription" && paymentType === "subscription") {
       if (!["Pro", "Premium"].includes(tier)) {
         return res.status(400).send({
@@ -758,7 +776,7 @@ app.post("/api/verify-payment", verifyToken, async (req, res) => {
             stripeSubscriptionId: subscription.id,
             updatedAt: new Date(),
           },
-        }
+        },
       );
 
       const oldSubscriptionId = user.stripeSubscriptionId;
@@ -785,7 +803,6 @@ app.post("/api/verify-payment", verifyToken, async (req, res) => {
       });
     }
 
-    // ARTWORK PURCHASE
     if (session.mode === "payment" && paymentType === "purchase") {
       if (!isValidUserId(artistId) || !isValidUserId(artworkId)) {
         return res.status(400).send({
@@ -828,7 +845,7 @@ app.post("/api/verify-payment", verifyToken, async (req, res) => {
               isSold: true,
               status: "Sold",
             },
-          }
+          },
         );
       }
 
@@ -856,10 +873,6 @@ app.post("/api/verify-payment", verifyToken, async (req, res) => {
   }
 });
 
-// ==========================================
-// USER PROFILE & ADMIN DASHBOARD ROUTES
-// ==========================================
-
 app.patch("/api/user/profile", verifyToken, async (req, res) => {
   try {
     const { userId, name } = req.body;
@@ -885,7 +898,7 @@ app.patch("/api/user/profile", verifyToken, async (req, res) => {
           name: name,
           updatedAt: new Date(),
         },
-      }
+      },
     );
 
     if (result.matchedCount === 0) {
