@@ -125,40 +125,20 @@ app.get("/", (req, res) => {
 });
 
 app.get("/api/home-data", async (req, res) => {
-  try {
-    const artworks = await artworksCollection
-      .find({})
-      .sort({ createdAt: -1 })
-      .limit(6) // সর্বোচ্চ ৫টি ডাটা নেওয়ার জন্য
-      .toArray();
+      try {
+        const featuredArtworks = await artworksCollection
+          .find()
+          .sort({ _id: -1 })
+          .limit(6) // এখানে ৬টি লিমিট দেওয়া আছে
+          .toArray();
 
-    const artists = await usersCollection
-      .find({ role: "artist" })
-      .project({ password: 0, hashedPassword: 0 })
-      .limit(5)
-      .toArray();
-
-    const reviews = await reviewsCollection
-      .find({})
-      .sort({ createdAt: -1 })
-      .limit(5)
-      .toArray();
-
-    res.status(200).json({
-      success: true,
-      artworks,
-      artists,
-      reviews,
-      data: artworks,
+        res.send({ success: true, featuredArtworks });
+      } catch (error) {
+        res
+          .status(500)
+          .send({ success: false, message: "Failed to load home data" });
+      }
     });
-  } catch (error) {
-    console.error("Get Home Data Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to fetch home data",
-    });
-  }
-});
 
 // সব আর্টওয়ার্ক দেখানোর জন্য (সার্চ ও ক্যাটাগরি ফিল্টারসহ)
 app.get("/api/all/artworks", async (req, res) => {
