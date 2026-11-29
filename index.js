@@ -67,7 +67,7 @@ module.exports = verifyToken;
 
 async function connectToMongoDB() {
   try {
-    await client.connect();
+    // await client.connect();
     const db = client.db("arthub");
     const artworksCollection = db.collection("artworks");
     const ordersCollection = db.collection("seles");
