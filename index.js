@@ -74,9 +74,8 @@ async function connectToMongoDB() {
     const usersCollection = db.collection("user");
     const reviewsCollection = db.collection("reviews");
 
-    // ======================================
     // ADMIN AUTHENTICATION MIDDLEWARE
-    // ======================================
+
 
     const verifyAdmin = async (req, res, next) => {
       try {
@@ -572,7 +571,7 @@ async function connectToMongoDB() {
       },
     );
 
-    // ৩. সাবস্ক্রিপশন আপডেট করার API (PUT)
+    // ৩. subcripion API (PUT)
     app.put("/api/user/subscription", verifyToken, async (req, res) => {
       try {
         const authenticatedUserId = getAuthenticatedUserId(req);
@@ -1143,9 +1142,9 @@ async function connectToMongoDB() {
       },
     );
 
-    // ======================================
+
     // ADMIN: MANAGE USERS
-    // ======================================
+   
 
     app.get("/api/admin/users", verifyToken, verifyAdmin, async (req, res) => {
       try {
@@ -1172,9 +1171,9 @@ async function connectToMongoDB() {
       }
     });
 
-    // ======================================
+  
     // ADMIN: UPDATE USER ROLE
-    // ======================================
+  
 
     app.put("/api/admin/users/role",verifyToken,verifyAdmin,
       async (req, res) => {
@@ -1237,9 +1236,9 @@ async function connectToMongoDB() {
       },
     );
 
-    // ======================================
+
     // ADMIN: MANAGE ALL ARTWORKS
-    // ======================================
+
 
     app.get("/api/admin/artworks",verifyToken,verifyAdmin,
       async (req, res) => {
@@ -1264,9 +1263,9 @@ async function connectToMongoDB() {
       },
     );
 
-    // ======================================
+
     // ADMIN: DELETE ARTWORK
-    // ======================================
+
 
     app.delete("/api/admin/artworks/:id",verifyToken,verifyAdmin,
       async (req, res) => {
@@ -1306,9 +1305,9 @@ async function connectToMongoDB() {
       },
     );
 
-    // ======================================
+
     // ADMIN: ALL TRANSACTIONS
-    // ======================================
+ 
 
     app.get("/api/admin/transactions",verifyToken,verifyAdmin,
       async (req, res) => {
@@ -1333,7 +1332,7 @@ async function connectToMongoDB() {
       },
     );
 
-    // ১. Home Page-এর জন্য শুধু ৬টি আর্টওয়ার্ক
+    // Home data 
     app.get("/api/home-data", async (req, res) => {
       try {
         const featuredArtworks = await artworksCollection
@@ -1431,8 +1430,7 @@ async function connectToMongoDB() {
           .send({ success: false, message: "Failed to fetch reviews" });
       }
     });
-
-    // নতুন রিভিউ যোগ করা
+  //  reviews add
     app.post("/api/artworks/:id/reviews", verifyToken, async (req, res) => {
       try {
         const artworkId = req.params.id;
