@@ -51,6 +51,18 @@ const verifyToken = async (req, res, next) => {
   }
 };
 
+const getAuthenticatedUserId = (req) => {
+  return req.user?.sub || null;
+};
+
+const isValidUserId = (id) => {
+  return typeof id === "string" && ObjectId.isValid(id);
+};
+
+const isValidTier = (tier) => {
+  return ["Free", "Pro", "Premium"].includes(tier);
+};
+
 module.exports = verifyToken;
 
 async function connectToMongoDB() {
@@ -371,85 +383,543 @@ async function connectToMongoDB() {
     });
 
     // ইউজারের সাবস্ক্রিপশন স্ট্যাটাস পাওয়ার জন্য
+
     app.get("/api/user/subscription", verifyToken, async (req, res) => {
       try {
-        const userId = req.query.userId;
-        console.log("Searching for userId:", userId);
+        const authenticatedUserId = getAuthenticatedUserId(req);
+        const requestedUserId = req.query.userId;
 
-        if (!userId) {
-          return res
-            .status(400)
-            .send({ success: false, message: "User ID is required" });
+        if (!isValidUserId(authenticatedUserId)) {
+          return res.status(401).send({
+            success: false,
+            message: "Invalid authentication",
+          });
         }
 
-        // এখানে ObjectId-এ কনভার্ট করে কুয়েরি করা হলো
+        if (requestedUserId !== authenticatedUserId) {
+          return res.status(403).send({
+            success: false,
+            message: "You cannot access another user's subscription",
+          });
+        }
+
         const user = await usersCollection.findOne({
-          _id: new ObjectId(userId),
+          _id: new ObjectId(authenticatedUserId),
         });
 
         if (!user) {
-          return res
-            .status(404)
-            .send({ success: false, message: "User not found" });
+          return res.status(404).send({
+            success: false,
+            message: "User not found",
+          });
         }
 
-        res.send({
+        const tier = user.subscriptionTier || "Free";
+
+        const maxPurchases =
+          tier === "Pro" ? 9 : tier === "Premium" ? "Unlimited" : 3;
+
+        return res.send({
           success: true,
-          tier: user.subscriptionTier || "Free",
-          maxPurchases:
-            user.subscriptionTier === "Pro"
-              ? 9
-              : user.subscriptionTier === "Premium"
-                ? "Unlimited"
-                : 3,
+          tier,
+          maxPurchases,
+          subscriptionStatus: user.subscriptionStatus || "inactive",
         });
       } catch (error) {
-        console.error("Fetch Subscription Error:", error);
-        res.status(500).send({
+        console.error("Get Subscription Error:", error);
+
+        return res.status(500).send({
           success: false,
-          message: "Failed to fetch subscription status",
+          message: "Failed to fetch subscription",
         });
       }
     });
 
-    // ২. সাবস্ক্রিপশন আপডেট করার API (PUT)
+    app.post("/api/create-subscription-session",verifyToken,async (req, res) => {
+        try {
+          // 1. Get authenticated user
+          const authenticatedUserId = getAuthenticatedUserId(req);
+          const { userId, tier } = req.body;
+
+          // 2. Authentication validation
+          if (
+            !isValidUserId(authenticatedUserId) ||
+            !userId ||
+            userId !== authenticatedUserId ||
+            !isValidUserId(userId)
+          ) {
+            return res.status(401).send({
+              success: false,
+              message: "Invalid authentication",
+            });
+          }
+
+          // 3. Validate subscription tier
+          if (!["Pro", "Premium"].includes(tier)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid subscription tier",
+            });
+          }
+
+          // 4. Get user from database
+          const user = await usersCollection.findOne({
+            _id: new ObjectId(authenticatedUserId),
+          });
+
+          if (!user) {
+            return res.status(404).send({
+              success: false,
+              message: "User not found",
+            });
+          }
+
+          if (!user.email) {
+            return res.status(400).send({
+              success: false,
+              message: "User email not found",
+            });
+          }
+
+          // 5. Subscription prices (USD cents)
+          const subscriptionPrices = {
+            Pro: 999,
+            Premium: 1999,
+          };
+
+          const amount = subscriptionPrices[tier];
+
+          if (!Number.isInteger(amount)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid subscription price",
+            });
+          }
+
+          const CLIENT_URL = process.env.BETTER_AUTH_URL;
+
+          // 6. Check CLIENT_URL
+          if (!CLIENT_URL) {
+            return res.status(500).send({
+              success: false,
+              message: "CLIENT_URL is not configured",
+            });
+          }
+
+          // 7. Subscription metadata
+          const subscriptionMetadata = {
+            paymentType: "subscription",
+            userId: authenticatedUserId,
+            tier: tier,
+          };
+
+          // 8. Create Stripe Checkout Session (ONLY ONCE)
+          const session = await stripe.checkout.sessions.create({
+            mode: "subscription",
+
+            line_items: [
+              {
+                price_data: {
+                  currency: "usd",
+                  product_data: {
+                    name: `${tier} Subscription`,
+                    description: `${tier} monthly subscription for ArtHub`,
+                  },
+                  unit_amount: amount,
+                  recurring: {
+                    interval: "month",
+                  },
+                },
+                quantity: 1,
+              },
+            ],
+
+            customer_email: user.email,
+
+            metadata: subscriptionMetadata,
+
+            subscription_data: {
+              metadata: subscriptionMetadata,
+            },
+
+            success_url: `${CLIENT_URL}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+            cancel_url: `${CLIENT_URL}/dashboard/user/subscription`,
+          });
+
+          // 9. Debug log
+          console.log("SUBSCRIPTION SESSION CREATED:", {
+            id: session.id,
+            mode: session.mode,
+            metadata: session.metadata,
+            url: session.url,
+          });
+
+          // 10. Send checkout URL
+          return res.status(200).send({
+            success: true,
+            message: "Subscription checkout created successfully",
+            url: session.url,
+            sessionId: session.id,
+          });
+        } catch (error) {
+          console.error("CREATE SUBSCRIPTION ERROR:", error);
+
+          return res.status(500).send({
+            success: false,
+            message: error.message || "Failed to create subscription session",
+          });
+        }
+      },
+    );
+
+    // ৩. সাবস্ক্রিপশন আপডেট করার API (PUT)
     app.put("/api/user/subscription", verifyToken, async (req, res) => {
       try {
+        const authenticatedUserId = getAuthenticatedUserId(req);
         const { userId, tier } = req.body;
-        console.log(
-          "Updating subscription for userId:",
-          userId,
-          "to tier:",
-          tier,
-        );
 
-        if (!userId || !tier) {
-          return res
-            .status(400)
-            .send({ success: false, message: "User ID and Tier are required" });
+        if (!isValidUserId(authenticatedUserId)) {
+          return res.status(401).send({
+            success: false,
+            message: "Invalid authentication",
+          });
         }
 
-        // এখানেও ObjectId দিয়ে আপডেট করা হচ্ছে
-        const result = await usersCollection.updateOne(
-          { _id: new ObjectId(userId) },
+        if (userId !== authenticatedUserId) {
+          return res.status(403).send({
+            success: false,
+            message: "Unauthorized user",
+          });
+        }
+
+        // Only Free downgrade is allowed through this API
+        if (tier !== "Free") {
+          return res.status(400).send({
+            success: false,
+            message: "Paid plans must be purchased through Stripe",
+          });
+        }
+
+        const user = await usersCollection.findOne({
+          _id: new ObjectId(authenticatedUserId),
+        });
+
+        if (!user) {
+          return res.status(404).send({
+            success: false,
+            message: "User not found",
+          });
+        }
+
+        // Cancel existing Stripe subscription
+        if (user.stripeSubscriptionId) {
+          try {
+            const subscription = await stripe.subscriptions.retrieve(
+              user.stripeSubscriptionId,
+            );
+
+            if (
+              ["active", "trialing", "past_due"].includes(subscription.status)
+            ) {
+              await stripe.subscriptions.cancel(user.stripeSubscriptionId);
+            }
+          } catch (error) {
+            console.error("Cancel Subscription Error:", error);
+
+            return res.status(500).send({
+              success: false,
+              message: "Could not cancel existing subscription",
+            });
+          }
+        }
+
+        await usersCollection.updateOne(
+          { _id: new ObjectId(authenticatedUserId) },
           {
             $set: {
-              subscriptionTier: tier,
+              subscriptionTier: "Free",
+              subscriptionStatus: "canceled",
               updatedAt: new Date(),
+            },
+            $unset: {
+              stripeSubscriptionId: "",
             },
           },
         );
 
-        res.send({
+        return res.send({
           success: true,
-          message: `Successfully upgraded to ${tier} tier`,
-          data: result,
+          message: "Successfully switched to Free tier",
+          tier: "Free",
         });
       } catch (error) {
         console.error("Update Subscription Error:", error);
-        res.status(500).send({
+
+        return res.status(500).send({
           success: false,
           message: "Failed to update subscription",
+        });
+      }
+    });
+
+    app.post("/api/verify-payment", verifyToken, async (req, res) => {
+      try {
+        // 1. Authentication
+        const authenticatedUserId = getAuthenticatedUserId(req);
+        const { sessionId } = req.body;
+
+        if (!isValidUserId(authenticatedUserId)) {
+          return res.status(401).send({
+            success: false,
+            message: "Invalid authentication",
+          });
+        }
+
+        if (
+          !sessionId ||
+          typeof sessionId !== "string" ||
+          !sessionId.startsWith("cs_")
+        ) {
+          return res.status(400).send({
+            success: false,
+            message: "Invalid Session ID",
+          });
+        }
+
+        // 2. Retrieve Stripe session
+        const session = await stripe.checkout.sessions.retrieve(sessionId, {
+          expand: ["subscription"],
+        });
+
+        console.log("VERIFY SESSION:", {
+          id: session.id,
+          mode: session.mode,
+          payment_status: session.payment_status,
+          metadata: session.metadata,
+        });
+
+        // 3. Read metadata
+        const metadata = session.metadata || {};
+
+        // metadata-তে paymentType না থাকলে Stripe-এর mode থেকে বুঝে নেবে
+        const paymentType =
+          metadata.paymentType ||
+          (session.mode === "subscription"
+            ? "subscription"
+            : session.mode === "payment"
+              ? "purchase"
+              : undefined);
+
+        const userId = metadata.userId;
+        const tier = metadata.tier;
+        const artistId = metadata.artistId;
+        const artworkId = metadata.artworkId;
+        // 4. Verify ownership
+        if (
+          !userId ||
+          userId !== authenticatedUserId ||
+          !isValidUserId(userId)
+        ) {
+          return res.status(403).send({
+            success: false,
+            message: "Unauthorized payment verification",
+          });
+        }
+
+        // 5. Check payment status
+        if (
+          session.payment_status !== "paid" &&
+          session.payment_status !== "no_payment_required"
+        ) {
+          return res.status(400).send({
+            success: false,
+            message: "Payment not completed",
+          });
+        }
+
+        // 6. Check existing transaction
+        const existingOrder = await ordersCollection.findOne({
+          transactionId: session.id,
+        });
+
+        // ==================================
+        // SUBSCRIPTION PAYMENT
+        // ==================================
+
+        if (session.mode === "subscription" && paymentType === "subscription") {
+          if (!["Pro", "Premium"].includes(tier)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid subscription tier",
+            });
+          }
+
+          // Retrieve subscription
+          const subscription =
+            typeof session.subscription === "string"
+              ? await stripe.subscriptions.retrieve(session.subscription)
+              : session.subscription;
+
+          if (
+            !subscription ||
+            !["active", "trialing"].includes(subscription.status)
+          ) {
+            return res.status(400).send({
+              success: false,
+              message: "Subscription is not active",
+            });
+          }
+
+          // Find user
+          const user = await usersCollection.findOne({
+            _id: new ObjectId(userId),
+          });
+
+          if (!user) {
+            return res.status(404).send({
+              success: false,
+              message: "User not found",
+            });
+          }
+
+          // Prepare subscription record
+          const subscriptionRecord = {
+            type: "subscription",
+            tier: tier,
+            userId: userId,
+            userEmail:
+              session.customer_details?.email ||
+              session.customer_email ||
+              user.email ||
+              "",
+            price: (session.amount_total || 0) / 100,
+            transactionId: session.id,
+            stripeSubscriptionId: subscription.id,
+            status: "paid",
+            createdAt: new Date(),
+          };
+
+          // Save transaction only once
+          if (!existingOrder) {
+            await ordersCollection.insertOne(subscriptionRecord);
+          }
+
+          // Update user subscription
+          await usersCollection.updateOne(
+            { _id: new ObjectId(userId) },
+            {
+              $set: {
+                subscriptionTier: tier,
+                subscriptionStatus: subscription.status,
+                stripeSubscriptionId: subscription.id,
+                updatedAt: new Date(),
+              },
+            },
+          );
+
+          // Cancel previous subscription if different
+          const oldSubscriptionId = user.stripeSubscriptionId;
+
+          if (oldSubscriptionId && oldSubscriptionId !== subscription.id) {
+            try {
+              const oldSubscription =
+                await stripe.subscriptions.retrieve(oldSubscriptionId);
+
+              if (
+                ["active", "trialing", "past_due"].includes(
+                  oldSubscription.status,
+                )
+              ) {
+                await stripe.subscriptions.cancel(oldSubscriptionId);
+              }
+            } catch (error) {
+              console.error(
+                "Old Subscription Cancellation Error:",
+                error.message,
+              );
+            }
+          }
+
+          return res.status(200).send({
+            success: true,
+            type: "subscription",
+            tier: tier,
+            message: `Subscription ${tier} activated successfully!`,
+          });
+        }
+
+        // ==================================
+        // ARTWORK PURCHASE
+        // ==================================
+
+        if (session.mode === "payment" && paymentType === "purchase") {
+          if (!isValidUserId(artistId) || !isValidUserId(artworkId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid artwork or artist ID",
+            });
+          }
+
+          const artwork = await artworksCollection.findOne({
+            _id: new ObjectId(artworkId),
+          });
+
+          if (!artwork) {
+            return res.status(404).send({
+              success: false,
+              message: "Artwork not found",
+            });
+          }
+
+          if (!existingOrder) {
+            const newOrder = {
+              type: "purchase",
+              artworkId: artworkId,
+              artworkTitle: artwork.title || "Artwork",
+              artworkImage: artwork.image || "",
+              userId: userId,
+              artistId: artistId,
+              price: (session.amount_total || 0) / 100,
+              transactionId: session.id,
+              status: "paid",
+              createdAt: new Date(),
+            };
+
+            await ordersCollection.insertOne(newOrder);
+
+            await artworksCollection.updateOne(
+              { _id: new ObjectId(artworkId) },
+              {
+                $set: {
+                  isSold: true,
+                  status: "Sold",
+                },
+              },
+            );
+          }
+
+          return res.status(200).send({
+            success: true,
+            type: "purchase",
+            message: "Artwork payment verified successfully!",
+          });
+        }
+
+        // Invalid session
+        return res.status(400).send({
+          success: false,
+          message: "Invalid payment type or session mode",
+          debug: {
+            mode: session.mode,
+            paymentType: paymentType || null,
+          },
+        });
+      } catch (error) {
+        console.error("VERIFY PAYMENT ERROR:", error);
+
+        return res.status(500).send({
+          success: false,
+          message: error.message || "Payment verification failed",
         });
       }
     });
@@ -507,10 +977,7 @@ async function connectToMongoDB() {
     });
 
     // dashboard ar api
-    app.get(
-      "/api/admin/dashboard",
-      verifyToken,
-      verifyAdmin,
+    app.get("/api/admin/dashboard",verifyToken,verifyAdmin,
       async (req, res) => {
         try {
           // Total users
@@ -709,10 +1176,7 @@ async function connectToMongoDB() {
     // ADMIN: UPDATE USER ROLE
     // ======================================
 
-    app.put(
-      "/api/admin/users/role",
-      verifyToken,
-      verifyAdmin,
+    app.put("/api/admin/users/role",verifyToken,verifyAdmin,
       async (req, res) => {
         try {
           const { userId, role } = req.body;
@@ -777,10 +1241,7 @@ async function connectToMongoDB() {
     // ADMIN: MANAGE ALL ARTWORKS
     // ======================================
 
-    app.get(
-      "/api/admin/artworks",
-      verifyToken,
-      verifyAdmin,
+    app.get("/api/admin/artworks",verifyToken,verifyAdmin,
       async (req, res) => {
         try {
           const artworks = await artworksCollection
@@ -807,10 +1268,7 @@ async function connectToMongoDB() {
     // ADMIN: DELETE ARTWORK
     // ======================================
 
-    app.delete(
-      "/api/admin/artworks/:id",
-      verifyToken,
-      verifyAdmin,
+    app.delete("/api/admin/artworks/:id",verifyToken,verifyAdmin,
       async (req, res) => {
         try {
           const { id } = req.params;
@@ -852,10 +1310,7 @@ async function connectToMongoDB() {
     // ADMIN: ALL TRANSACTIONS
     // ======================================
 
-    app.get(
-      "/api/admin/transactions",
-      verifyToken,
-      verifyAdmin,
+    app.get("/api/admin/transactions",verifyToken,verifyAdmin,
       async (req, res) => {
         try {
           const transactions = await ordersCollection
@@ -1010,76 +1465,6 @@ async function connectToMongoDB() {
         res
           .status(500)
           .send({ success: false, message: "Failed to add review" });
-      }
-    });
-
-    app.post("/api/verify-payment", verifyToken, async (req, res) => {
-      try {
-        const { sessionId } = req.body;
-
-        if (!sessionId) {
-          return res
-            .status(400)
-            .send({ success: false, message: "Session ID is required" });
-        }
-        const user = await usersCollection.findOne({
-          _id: new ObjectId(req.user.sub),
-        });
-
-        // 2. Only users can purchase
-        if (!user || user.role !== "user") {
-          return res.status(403).send({
-            success: false,
-            message: "Only regular users can purchase artworks",
-          });
-        }
-
-        const session = await stripe.checkout.sessions.retrieve(sessionId);
-        if (session.payment_status !== "paid") {
-          return res
-            .status(400)
-            .send({ success: false, message: "Payment not completed" });
-        }
-
-        const existingOrder = await ordersCollection.findOne({
-          transactionId: session.id,
-        });
-        if (existingOrder) {
-          return res.send({
-            success: true,
-            message: "Order already recorded",
-            order: existingOrder,
-          });
-        }
-
-        const { artworkId, userId, artistId } = session.metadata;
-        const artwork = await artworksCollection.findOne({
-          _id: new ObjectId(artworkId),
-        });
-
-        const newOrder = {
-          artworkId,
-          artworkTitle: artwork?.title || "Artwork",
-          artworkImage: artwork?.image || "",
-          userId,
-          artistId,
-          price: session.amount_total / 100,
-          transactionId: session.id,
-          status: "paid",
-          createdAt: new Date(),
-        };
-
-        await ordersCollection.insertOne(newOrder);
-        res.send({
-          success: true,
-          message: "Payment verified and order saved!",
-          order: newOrder,
-        });
-      } catch (error) {
-        console.error("Verify Payment Error:", error);
-        res
-          .status(500)
-          .send({ success: false, message: "Payment verification failed" });
       }
     });
 
