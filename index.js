@@ -20,7 +20,7 @@ const JWKS = createRemoteJWKSet(
   new URL(
     process.env.BETTER_AUTH_URL
       ? `${process.env.BETTER_AUTH_URL}/api/auth/jwks`
-      : "http://localhost:3000/api/auth/jwks"
+      : "process.env.BETTER_AUTH_URL/api/auth/jwks"
   )
 );
 
