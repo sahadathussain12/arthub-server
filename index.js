@@ -190,71 +190,63 @@ app.get("/api/all/artworks", async (req, res) => {
 });
 
 // টপ আর্টিস্টদের দেখানোর জন্য
-// app.get("/api/top-artists", async (req, res) => {
-//   try {
-//     const artists = await usersCollection
-//       .find({ role: "artist" })
-//       .project({ password: 0, hashedPassword: 0 })
-//       .limit(10)
-//       .toArray();
-
-//     res.status(200).json({
-//       success: true,
-//       data: artists,
-//     });
-//   } catch (error) {
-//     console.error("Get Top Artists Error:", error);
-//     res.status(500).json({
-//       success: false,
-//       message: "Failed to fetch top artists",
-//     });
-//   }
-// });
-app.get("/api/top-artists", async (req, res) => {
+app.get("/api/top-buyers", async (req, res) => {
   try {
-    // ১. সব আর্টিস্টদের ডাটা আনা
-    const artists = await usersCollection
-      .find({ role: "artist" })
-      .project({ password: 0, hashedPassword: 0 })
-      .toArray();
-
-    // ২. প্রতিটি আর্টিস্টের মোট বিক্রিত আর্টওয়ার্কের সংখ্যা বের করা
-    const formattedArtists = await Promise.all(
-      artists.map(async (artist) => {
-        const artistIdStr = artist._id.toString();
-        const totalSales = await ordersCollection.countDocuments({
-          artistId: artistIdStr,
+    // ১. সফল কেনাকাটাগুলোর ওপর ভিত্তি করে গ্রুপ ও কাউন্ট করা
+    const topBuyersAggregate = await ordersCollection.aggregate([
+      {
+        $match: {
           status: "paid",
-        });
+          type: "purchase" // শুধু আর্টওয়ার্ক কেনার হিসাব ধরার জন্য
+        }
+      },
+      {
+        $group: {
+          _id: "$userId",
+          totalBought: { $sum: 1 },
+          totalSpent: { $sum: "$price" }
+        }
+      },
+      {
+        $sort: { totalBought: -1, totalSpent: -1 }
+      },
+      {
+        $limit: 3 // শুধু শীর্ষ ৩ জন
+      }
+    ]).toArray();
+
+    // ২. ইউজারদের প্রোফাইল তথ্য (নাম, ছবি ইত্যাদি) যুক্ত করা
+    const topBuyers = await Promise.all(
+      topBuyersAggregate.map(async (item) => {
+        let buyerId = item._id;
+        let user = null;
+
+        if (ObjectId.isValid(buyerId)) {
+          user = await usersCollection.findOne({ _id: new ObjectId(buyerId) });
+        }
 
         return {
-          artistId: artistIdStr,
-          name: artist.name || "Unknown Artist",
+          userId: buyerId,
+          name: user?.name || "Anonymous Buyer",
           avatar:
-            artist.image ||
-            artist.avatar ||
-            "https://ui-avatars.com/api/?name=" +
-              encodeURIComponent(artist.name || "Artist") +
-              "&background=7c3aed&color=fff",
-          totalSales,
+            user?.image ||
+            user?.avatar ||
+            `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || "Buyer")}&background=7c3aed&color=fff`,
+          totalBought: item.totalBought,
+          totalSpent: item.totalSpent || 0
         };
       })
     );
 
-    // ৩. সবচেয়ে বেশি সেলস অনুযায়ী সাজানো (সর্বোচ্চ ৬ জন)
-    const topArtists = formattedArtists
-      .sort((a, b) => b.totalSales - a.totalSales)
-      .slice(0, 6);
-
     res.status(200).json({
       success: true,
-      data: topArtists,
+      data: topBuyers,
     });
   } catch (error) {
-    console.error("Get Top Artists Error:", error);
+    console.error("Get Top Buyers Error:", error);
     res.status(500).json({
       success: false,
-      message: "Failed to fetch top artists",
+      message: "Failed to fetch top buyers",
     });
   }
 });
