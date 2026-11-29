@@ -190,66 +190,112 @@ app.get("/api/all/artworks", async (req, res) => {
 });
 
 // টপ আর্টিস্টদের দেখানোর জন্য
-app.get("/api/top-buyers", async (req, res) => {
-  try {
-    // ১. সফল কেনাকাটাগুলোর ওপর ভিত্তি করে গ্রুপ ও কাউন্ট করা
-    const topBuyersAggregate = await ordersCollection.aggregate([
-      {
-        $match: {
-          status: "paid",
-          type: "purchase" // শুধু আর্টওয়ার্ক কেনার হিসাব ধরার জন্য
-        }
-      },
-      {
-        $group: {
-          _id: "$userId",
-          totalBought: { $sum: 1 },
-          totalSpent: { $sum: "$price" }
-        }
-      },
-      {
-        $sort: { totalBought: -1, totalSpent: -1 }
-      },
-      {
-        $limit: 3 // শুধু শীর্ষ ৩ জন
+// app.get("/api/top-buyers", async (req, res) => {
+//   try {
+//     // ১. সফল কেনাকাটাগুলোর ওপর ভিত্তি করে গ্রুপ ও কাউন্ট করা
+//     const topBuyersAggregate = await ordersCollection.aggregate([
+//       {
+//         $match: {
+//           status: "paid",
+//           type: "purchase" // শুধু আর্টওয়ার্ক কেনার হিসাব ধরার জন্য
+//         }
+//       },
+//       {
+//         $group: {
+//           _id: "$userId",
+//           totalBought: { $sum: 1 },
+//           totalSpent: { $sum: "$price" }
+//         }
+//       },
+//       {
+//         $sort: { totalBought: -1, totalSpent: -1 }
+//       },
+//       {
+//         $limit: 3 // শুধু শীর্ষ ৩ জন
+//       }
+//     ]).toArray();
+
+//     // ২. ইউজারদের প্রোফাইল তথ্য (নাম, ছবি ইত্যাদি) যুক্ত করা
+//     const topBuyers = await Promise.all(
+//       topBuyersAggregate.map(async (item) => {
+//         let buyerId = item._id;
+//         let user = null;
+
+//         if (ObjectId.isValid(buyerId)) {
+//           user = await usersCollection.findOne({ _id: new ObjectId(buyerId) });
+//         }
+
+//         return {
+//           userId: buyerId,
+//           name: user?.name || "Anonymous Buyer",
+//           avatar:
+//             user?.image ||
+//             user?.avatar ||
+//             `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || "Buyer")}&background=7c3aed&color=fff`,
+//           totalBought: item.totalBought,
+//           totalSpent: item.totalSpent || 0
+//         };
+//       })
+//     );
+
+//     res.status(200).json({
+//       success: true,
+//       data: topBuyers,
+//     });
+//   } catch (error) {
+//     console.error("Get Top Buyers Error:", error);
+//     res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch top buyers",
+//     });
+//   }
+// });
+
+  app.get("/api/top-artists", verifyToken, async (req, res) => {
+      try {
+        const topArtistsData = await ordersCollection
+          .aggregate([
+            {
+              $group: {
+                _id: "$artistId",
+                totalSales: { $sum: 1 },
+                totalRevenue: { $sum: "$price" },
+              },
+            },
+            { $sort: { totalSales: -1 } },
+            { $limit: 3 },
+          ])
+          .toArray();
+        const artistIds = topArtistsData.map((item) => new ObjectId(item._id));
+        const artistsInfo = await usersCollection
+          .find({ _id: { $in: artistIds } })
+          .toArray();
+        const result = topArtistsData.map((stat) => {
+          const artist = artistsInfo.find((u) => u._id.toString() === stat._id);
+          return {
+            artistId: stat._id,
+            name: artist?.name || artist?.username || "Featured Artist",
+            avatar:
+              artist?.image ||
+              artist?.photoURL ||
+              "https://i.ibb.co/5G02kwv/default-avatar.png",
+            totalSales: stat.totalSales,
+            totalRevenue: stat.totalRevenue,
+          };
+        });
+
+        res.send({ success: true, data: result });
+      } catch (error) {
+        console.error("Top Artists Error:", error);
+        res
+          .status(500)
+          .send({ success: false, message: "Failed to fetch top artists" });
       }
-    ]).toArray();
-
-    // ২. ইউজারদের প্রোফাইল তথ্য (নাম, ছবি ইত্যাদি) যুক্ত করা
-    const topBuyers = await Promise.all(
-      topBuyersAggregate.map(async (item) => {
-        let buyerId = item._id;
-        let user = null;
-
-        if (ObjectId.isValid(buyerId)) {
-          user = await usersCollection.findOne({ _id: new ObjectId(buyerId) });
-        }
-
-        return {
-          userId: buyerId,
-          name: user?.name || "Anonymous Buyer",
-          avatar:
-            user?.image ||
-            user?.avatar ||
-            `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || "Buyer")}&background=7c3aed&color=fff`,
-          totalBought: item.totalBought,
-          totalSpent: item.totalSpent || 0
-        };
-      })
-    );
-
-    res.status(200).json({
-      success: true,
-      data: topBuyers,
     });
-  } catch (error) {
-    console.error("Get Top Buyers Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to fetch top buyers",
-    });
-  }
-});
+
+    
+
+
 
 // ==========================================
 // ARTWORK ROUTES (Protected)
