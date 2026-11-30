@@ -173,7 +173,7 @@ app.get("/api/all/artworks", async (req, res) => {
 });
 
 
-  app.get("/api/top-artists", verifyToken, async (req, res) => {
+  app.get("/api/top-artists", async (req, res) => {
       try {
         const topArtistsData = await ordersCollection
           .aggregate([
